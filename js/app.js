@@ -1553,6 +1553,7 @@ function setTripSession(session) {
     cloudVersion = null;
     cloudBaseState = null;
     setEditingLocked(true);
+    $('pendingSyncRecovery')?.remove();
     for (const id of ['tripContent', 'modal', 'taskEditModal', 'expenseModal']) {
         $(id).classList.add('hidden');
     }
@@ -1562,6 +1563,46 @@ function setTripSession(session) {
         // The auth SDK may still hold its lock while notifying listeners.
         setTimeout(() => loadTripForSession(currentSession), 0);
     }
+}
+
+function showPendingSyncRecovery(session) {
+    const backup = localStorage.getItem(PENDING_SYNC_KEY);
+    if (backup === null) return;
+
+    const banner = document.createElement('aside');
+    banner.id = 'pendingSyncRecovery';
+    banner.className = 'panel';
+    banner.setAttribute('aria-label', '同步復原');
+
+    const message = document.createElement('p');
+    message.textContent = '已讀取雲端行程，但這個瀏覽器有一份未同步的備份，編輯暫停。';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '捨棄這份本機備份';
+    button.onclick = () => {
+        if (session !== tripSession || !cloudSyncBlocked) return;
+        if (!confirm('確定捨棄這個瀏覽器尚未同步的變更？雲端行程不會被刪除。')) return;
+
+        try {
+            if (session !== tripSession || !cloudSyncBlocked) return;
+            if (localStorage.getItem(PENDING_SYNC_KEY) !== backup) {
+                alert('備份已改變。請重新整理後再確認；這次沒有刪除任何資料。');
+                return;
+            }
+            localStorage.removeItem(PENDING_SYNC_KEY);
+        } catch (error) {
+            console.error('無法捨棄本機備份：', error);
+            alert('無法捨棄本機備份，編輯仍維持暫停。');
+            return;
+        }
+
+        button.disabled = true;
+        // Load a fresh cloud version before editing is enabled again.
+        window.location.reload();
+    };
+
+    banner.append(message, button);
+    $('tripContent').prepend(banner);
 }
 
 async function loadTripForSession(session) {
@@ -1628,6 +1669,13 @@ async function loadTripForSession(session) {
     render();
     cloudReady = !cloudSyncBlocked;
     setEditingLocked(!cloudReady);
+    if (cloudSyncBlocked) {
+        try {
+            showPendingSyncRecovery(session);
+        } catch (error) {
+            console.error('無法顯示本機備份復原：', error);
+        }
+    }
 
     console.log('✅ Japan Trip 已載入雲端資料');
 }
